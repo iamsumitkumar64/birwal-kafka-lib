@@ -13,9 +13,10 @@ export type {
   EventMap,
   EventPayload,
 } from './entities/event/event.types.js';
-export type {
-  BatchMessage,
-  ProduceOptions,
+export {
+  defaultProducerConfig,
+  type BatchMessage,
+  type ProduceOptions,
 } from './features/publish/publish.js';
 export type {
   CreateConsumerOptions,

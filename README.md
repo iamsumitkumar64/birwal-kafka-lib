@@ -1,228 +1,209 @@
 # @birwal/kafka
 
-Simple, lightweight, ESM-only TypeScript wrapper around [`kafkajs`](https://kafka.js.org/) (`^2.2.4`) built with **FSD (Feature-Sliced Design) + DDD (Domain-Driven Design)**.
+[![npm downloads (all-time)](https://img.shields.io/npm/dt/@birwal/kafka?label=total%20downloads)](https://www.npmjs.com/package/@birwal/kafka)
+[![npm downloads (weekly)](https://img.shields.io/npm/dw/@birwal/kafka?label=weekly%20downloads)](https://www.npmjs.com/package/@birwal/kafka)
+[![npm downloads (monthly)](https://img.shields.io/npm/dm/@birwal/kafka?label=monthly%20downloads)](https://www.npmjs.com/package/@birwal/kafka)
+[![npm downloads (yearly)](https://img.shields.io/npm/dy/@birwal/kafka?label=yearly%20downloads)](https://www.npmjs.com/package/@birwal/kafka)
+
+> Download badges are dynamically served by Shields.io from npm's available download records (not unique users or installations) and update automatically as npm publishes new daily totals.
+
+## 1. Library Description
+
+A lightweight, ESM-only, TypeScript-first Kafka wrapper built on [`kafkajs`](https://kafka.js.org/) (`^2.2.4`) using **FSD (Feature-Sliced Design) + DDD (Domain-Driven Design)**, featuring a central typed event registry, idempotent producer defaults, automatic JSON serialization with schema validation, and manual post-handler offset commits.
 
 ---
 
-## Why `@birwal/kafka` Exists
+## 2. All Features
 
-`kafkajs` is intentionally low-level. In real-world services, teams end up repeating the same fragile boilerplate on every microservice:
-
-| Raw `kafkajs` Pain Point | How `@birwal/kafka` Solves It |
-| :--- | :--- |
-| Untyped `string` topics & `Buffer` payloads | Central `createEventRegistry()` with full TypeScript autocomplete & runtime `parse` validation |
-| Duplicate or inconsistent topic definitions | `.register()` / `.registerMany()` throws `KafkaLibError` on duplicate event names |
-| Premature `autoCommit` losing in-flight messages | `autoCommit: false` + commits `offset + 1` **only after** your handler succeeds |
-| Repetitive `JSON.parse` & `Buffer` header decoding | Automatic JSON serialization, `SerializationError` wrapping, and normalized `Record<string, string>` headers |
-| Verbose producer setup per service | Lazy connection, idempotent defaults (`idempotent: true`, `acks: -1`, `maxInFlightRequests: 5`), and `produceBatch()` |
-
-`kafkajs` is kept as a **`peerDependency`** so the library stays tiny and uses your project's installed `kafkajs` version.
+- **Typed Event Registry (`createEventRegistry`):** Centralize event definitions with `.register()` and `.registerMany()`, full TypeScript payload autocomplete, runtime `parse` validation, and duplicate-event protection (`KafkaLibError`).
+- **Idempotent Publisher (`produce`, `produceBatch`):** Lazy broker connection, idempotent defaults (`idempotent: true`, `acks: -1`, `maxInFlightRequests: 5`), fail-fast payload encoding before connecting, and empty-batch short-circuiting.
+- **Safe Consumer (`createConsumer`, `on`, `start`, `stop`):** Uses `autoCommit: false` and commits `offset + 1` (via `BigInt`) **only after** your handler or `onTombstone` resolves, plus retry-safe `start()` recovery on connection failure.
+- **JSON Codec & Validation:** Automatic `JSON.stringify` / `JSON.parse` with `SerializationError` wrapping, `Buffer` passthrough for pre-encoded payloads, and rejection of non-serializable values (`undefined`, functions, symbols).
+- **Normalized Headers:** Converts `kafkajs` `string`, `Buffer`, `(string | Buffer)[]`, and `undefined` headers into a clean `Record<string, string>` (`ctx.headers`).
+- **Tombstone & Error Hooks:** Dedicated `onTombstone(ctx)` for `message.value === null` records and `onError(err, ctx)` before rethrowing on handler or serialization failures.
+- **Unified Lifecycle (`kafka.disconnect`):** Cleanly disconnects the shared producer and every consumer created by `createKafka`.
 
 ---
 
-## Version-Wise Features
+## 3. Difference Between `kafkajs` and `@birwal/kafka`
 
-### `v1.0.0` (Current — Event Registry + Publish & Consume)
-- **Event Registry Service (`createEventRegistry`)**: `.register()`, `.registerMany()`, `.get()`, `.has()`, `.list()`, plus duplicate-event protection.
-- **Typed Publisher (`produce`, `produceBatch`)**: Lazy connect, idempotent defaults (`acks: -1`), JSON encoding, and empty-batch short-circuit.
-- **Safe Consumer (`createConsumer`, `on`, `start`, `stop`)**: Manual post-handler offset commits, `SerializationError`, `onError` hook, `onTombstone` hook, normalized headers, and `ctx.heartbeat()`.
-- **ESM + Types**: Built with `tsdown` (`dist/index.js` + `dist/index.d.ts`).
-
-### Planned Roadmap
-- **`v1.1.0` (Reliability)**: Non-blocking Retry Topics, Dead Letter Queue (DLQ), `NonRetryableError` routing, and `SIGTERM`/`SIGINT` graceful drain.
-- **`v1.2.0` (Production & Testing Kit)**: Idempotency `dedupeStore` hook, trace/correlation header propagation, and `@birwal/kafka/testing` in-memory mock export.
+| Feature | Raw `kafkajs` | `@birwal/kafka` |
+| :--- | :--- | :--- |
+| **Topic & Payload Typing** | Untyped `string` topics & `Buffer` payloads | Central `createEventRegistry()` with full TypeScript inference & optional `parse` validator |
+| **Duplicate Event Protection** | None | `.register()` / `.registerMany()` throws `KafkaLibError` on duplicate event names (atomic in `registerMany`) |
+| **Offset Commits** | `autoCommit` can commit in-flight messages before work finishes | `autoCommit: false` + commits `BigInt(offset) + 1n` **only after** handler succeeds |
+| **Producer Setup** | Manual `producer.connect()` and non-idempotent defaults | Lazy connect, `idempotent: true`, `acks: -1`, `maxInFlightRequests: 5`, and `produceBatch()` |
+| **Serialization** | Manual `JSON.stringify` / `JSON.parse` everywhere | Automatic JSON codec with `SerializationError` wrapping & fail-fast encoding |
+| **Headers** | `Buffer \| string \| (string \| Buffer)[] \| undefined` | Normalized `Record<string, string>` on `ctx.headers` |
+| **Tombstones (`null` value)** | `message.value.toString()` throws if unchecked | Explicit `onTombstone(ctx)` hook (or clean skip) + offset commit |
+| **Lifecycle** | Track producer and every consumer manually | Single `kafka.disconnect()` disconnects producer and all created consumers |
 
 ---
 
-## Installation
+## 4. Installation
 
 ```bash
 npm install @birwal/kafka kafkajs
 ```
 
-> **Requirements:** Node.js `>= 26`, ESM (`"type": "module"`).
+> **Requirements:** Node.js `>= 26`, ESM (`"type": "module"`), and `kafkajs` (`^2.2.4` peerDependency).
 
 ---
 
-## Using with Docker (No Local Node.js Required)
-
-You can typecheck, build, and run everything inside Docker using `Dockerfile` and `docker-compose.yml`:
-
-```bash
-# Start Kafka and the Node 26 app container
-docker compose up -d --build
-
-# Run typecheck and build inside the container
-docker compose exec app npm run typecheck
-docker compose exec app npm run build
-
-# Or run one-off commands without keeping the app container running
-docker compose run --rm app npm run typecheck
-docker compose run --rm app npm run build
-```
-
-Inside the `app` container, `KAFKA_BROKERS` is preconfigured to `kafka:29092` (the internal Docker network listener).
-
----
-
-## Using Locally (Host Machine + Docker Kafka)
-
-### 1. Start Kafka Locally with Docker (KRaft Mode, No Zookeeper)
-
-Create a `docker-compose.yml` for local development:
-
-```yaml
-services:
-  kafka:
-    image: apache/kafka:latest
-    container_name: local-kafka
-    ports:
-      - "9092:9092"
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-```
-
-Start Kafka:
-
-```bash
-docker compose up -d
-```
-
-### 2. Link or Install `@birwal/kafka` in Your Local App
-
-If you are testing this repo locally before publishing to npm:
-
-```bash
-# Inside birwal-kafka-lib
-npm install
-npm run build
-npm link
-
-# Inside your app repo
-npm link @birwal/kafka
-```
-
-*(Or reference it directly in your app's `package.json`: `"@birwal/kafka": "file:../birwal-kafka-lib"`.)*
-
-### 3. Run a Local Producer & Consumer
+## 5. Using `createEventRegistry` & `createKafka` (All Keys & Options)
 
 ```ts
 import { createEventRegistry, createKafka } from '@birwal/kafka';
 
-const registry = createEventRegistry().register('order.created', {
-  parse: (raw) => raw as { orderId: string; amount: number },
-});
+// 1. Define typed events once
+const registry = createEventRegistry()
+  .register('order.created', {
+    parse: (raw) => {
+      const data = raw as { orderId?: unknown; amount?: unknown };
+      if (typeof data?.orderId !== 'string' || typeof data?.amount !== 'number') {
+        throw new Error('Invalid order.created payload');
+      }
+      return { orderId: data.orderId, amount: data.amount };
+    },
+  })
+  .registerMany({
+    'email.send': {
+      parse: (raw) => raw as { to: string; template: string },
+    },
+  });
 
+// 2. Create Kafka client (extends kafkajs KafkaConfig)
 const kafka = createKafka({
-  clientId: 'local-order-service',
+  // --- Required by @birwal/kafka ---
+  registry, // Required: EventRegistry instance
+
+  // --- Standard kafkajs KafkaConfig ---
+  clientId: 'orders-service',
   brokers: (process.env.KAFKA_BROKERS ?? 'localhost:9092').split(','),
-  registry,
+
+  // --- Optional ProducerConfig overrides ---
+  producerConfig: {
+    idempotent: true, // Default: true
+    maxInFlightRequests: 5, // Default: 5
+    allowAutoTopicCreation: true,
+  },
+});
+```
+
+---
+
+## 6. Configuration & Options Reference
+
+### `CreateKafkaConfig<TEvents>` (extends `kafkajs` `KafkaConfig`)
+
+| Key | Description | Default |
+| :--- | :--- | :--- |
+| `registry` | `EventRegistry<TEvents>` containing registered event definitions | **Required** |
+| `producerConfig` | Optional `kafkajs` `ProducerConfig` overrides | `{ idempotent: true, maxInFlightRequests: 5 }` |
+| `...kafkaConfig` | Any standard `kafkajs` `KafkaConfig` fields (`clientId`, `brokers`, `ssl`, `sasl`, etc.) | Passed directly to `new Kafka(...)` |
+
+### `ProduceOptions<TPayload>` / `BatchMessage<TPayload>`
+
+| Key | Description | Default |
+| :--- | :--- | :--- |
+| `value` | Event payload (JSON-serialized, or `Buffer` for pre-encoded JSON bytes) | **Required** |
+| `key` | Partition key (`string \| Buffer \| null`) for per-key ordering | `null` |
+| `headers` | Optional `Record<string, string \| Buffer \| undefined>` (`undefined` keys are stripped) | `undefined` |
+| `partition` | Optional explicit target partition number | `undefined` |
+| `compression` | Optional `kafkajs` `CompressionTypes` (`produce` option or 3rd arg of `produceBatch`) | `undefined` |
+
+### `CreateConsumerOptions` (extends `Omit<ConsumerConfig, 'groupId'>`)
+
+| Key | Description | Default |
+| :--- | :--- | :--- |
+| `groupId` | Consumer group ID | **Required** |
+| `fromBeginning` | Start consuming from the earliest offset when no committed offset exists | `false` |
+| `onError` | `(error, ctx) => Promise<void> \| void` invoked before rethrowing on failure | `undefined` |
+| `onTombstone` | `(ctx) => Promise<void> \| void` invoked when `message.value === null` | `undefined` |
+| `...consumerConfig` | Any standard `kafkajs` `ConsumerConfig` fields (`sessionTimeout`, `heartbeatInterval`, etc.) | Passed directly to `kafka.consumer(...)` |
+
+### `EventContext<K>`
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `topic` | `K` | Event/topic name |
+| `partition` | `number` | Partition number |
+| `offset` | `string` | Message offset |
+| `timestamp` | `string` | Message timestamp |
+| `key` | `string \| null` | UTF-8 decoded message key, or `null` |
+| `headers` | `Record<string, string>` | Normalized message headers |
+| `heartbeat` | `() => Promise<void>` | Keep-alive heartbeat function for long-running handlers |
+
+---
+
+## 7. How to Publish Messages (All Arguments & Options)
+
+```ts
+import { CompressionTypes } from 'kafkajs';
+
+// Publish a single typed event (connects lazily on first call)
+await kafka.produce('order.created', {
+  key: 'order-101', // optional: partition key for ordering
+  value: { orderId: 'order-101', amount: 499 }, // typed from registry
+  headers: { 'x-correlation-id': 'req-123' }, // optional
+  partition: undefined, // optional: explicit partition
+  compression: CompressionTypes.GZIP, // optional
 });
 
-// Consumer
+// Publish a batch in a single broker request
+await kafka.produceBatch(
+  'email.send',
+  [
+    {
+      key: 'user-1',
+      value: { to: 'a@example.com', template: 'welcome' },
+      headers: { 'x-tenant-id': 'tenant_1' },
+    },
+    {
+      key: 'user-2',
+      value: { to: 'b@example.com', template: 'receipt' },
+    },
+  ],
+  CompressionTypes.GZIP, // optional compression
+);
+```
+
+---
+
+## 8. How to Consume Messages (All Arguments & Options)
+
+### 8.1 Basic & Advanced Consumption
+
+```ts
 const consumer = kafka.createConsumer({
   groupId: 'billing-worker',
   fromBeginning: true,
-  onError: (err, ctx) => {
+  onTombstone: async (ctx) => {
+    console.log('Tombstone received:', ctx.topic, ctx.key, ctx.offset);
+  },
+  onError: async (err, ctx) => {
     console.error('Failed processing', ctx.topic, ctx.offset, err);
   },
 });
 
-consumer.on('order.created', async (payload, ctx) => {
-  console.log('Received:', payload, 'Key:', ctx.key, 'Headers:', ctx.headers);
-  await ctx.heartbeat();
-});
+consumer
+  .on('order.created', async (payload, ctx) => {
+    console.log('Order:', payload.orderId, payload.amount);
+    console.log('Key:', ctx.key, 'Headers:', ctx.headers);
+    await ctx.heartbeat();
+  })
+  .on('email.send', async (payload) => {
+    console.log('Sending email to:', payload.to, payload.template);
+  });
 
 await consumer.start();
 
-// Producer
-await kafka.produce('order.created', {
-  key: 'order-101',
-  value: { orderId: 'order-101', amount: 499 },
-  headers: { 'x-correlation-id': 'req-123' },
-});
-
-// Clean shutdown
-await kafka.disconnect();
+// Stop this consumer later if needed
+await consumer.stop();
 ```
 
----
+### 8.2 Modular DDD Bounded Contexts (`registerMany`)
 
-## Using with Dockerized Microservices (`docker-compose`)
-
-> **Common Docker Gotcha:** Inside a Docker container, `localhost:9092` refers to **the app container itself**, not the Kafka container. Expose **two listeners** on Kafka: `localhost:9092` for your host machine and `kafka:29092` for containers on the same Docker network.
-
-```yaml
-services:
-  kafka:
-    image: apache/kafka:latest
-    ports:
-      - "9092:9092"
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-
-  order-service:
-    build: .
-    depends_on:
-      - kafka
-    environment:
-      KAFKA_BROKERS: kafka:29092
-```
-
-In your app, read `process.env.KAFKA_BROKERS ?? 'localhost:9092'` so the **exact same code** works both locally and inside Docker.
-
----
-
-## Real-World Scenarios & Examples
-
-### 1. E-Commerce Order Processing (Ordering + Schema Validation)
-Use `key: orderId` so all events for the same order land on the same partition in order, and validate payloads with `parse`:
-
-```ts
-const registry = createEventRegistry().register('order.created', {
-  parse: (raw) => {
-    const data = raw as { orderId?: unknown; amount?: unknown };
-    if (typeof data?.orderId !== 'string' || typeof data?.amount !== 'number') {
-      throw new Error('Invalid order.created payload');
-    }
-    return { orderId: data.orderId, amount: data.amount };
-  },
-});
-
-await kafka.produce('order.created', {
-  key: 'order-42',
-  value: { orderId: 'order-42', amount: 1200 },
-});
-```
-
-### 2. High-Throughput Notification / Email Fan-Out (`produceBatch`)
-Send multiple events in a single broker request:
-
-```ts
-await kafka.produceBatch('email.send', [
-  { key: 'user-1', value: { to: 'a@example.com', template: 'welcome' } },
-  { key: 'user-2', value: { to: 'b@example.com', template: 'receipt' } },
-]);
-```
-
-### 3. Modular DDD Bounded Contexts (`registerMany`)
 Keep each domain's events in its own module and compose them at startup:
 
 ```ts
@@ -250,22 +231,113 @@ export const registry = createEventRegistry()
 
 ---
 
-## Edge Cases & How `@birwal/kafka` Handles Them
+## 9. Edge Cases & How `@birwal/kafka` Handles Them
 
-| Edge Case | What Happens in `@birwal/kafka` (`v1.0.0`) |
+| Edge Case | What Happens in `@birwal/kafka` |
 | :--- | :--- |
 | **Poison Pill (bad JSON or `parse` failure)** | Wraps the error in `SerializationError`, invokes `onError(err, ctx)`, and **does not commit** the offset. |
+| **Non-serializable payload (`undefined`, fn, symbol)** | Throws `SerializationError` **before** opening a broker connection. |
 | **Tombstone (`message.value === null`)** | Calls `onTombstone(ctx)` if provided (otherwise skips cleanly) and commits `offset + 1`. |
-| **Handler throws / process crashes** | `autoCommit` is `false`; offset is only committed after `handler()` resolves, preventing silent message loss. |
+| **Handler throws / process crashes** | `autoCommit` is `false`; offset (`BigInt(offset) + 1n`) is only committed after `handler()` resolves. |
+| **Consumer `start()` fails** | Resets internal start state so `start()` can be retried cleanly without getting stuck. |
+| **Producer `disconnect()` during `connect()`** | Generation-guarded connection state prevents a resolving `connect()` from marking a disconnected producer as connected. |
 | **Slow handler risks session timeout** | Call `await ctx.heartbeat()` inside long-running handlers to keep the consumer group session alive. |
-| **KafkaJS header variants** | `Buffer`, `string`, `string[]`, and `undefined` headers are normalized into `ctx.headers` (`Record<string, string>`). |
-| **Duplicate event registration** | `registry.register()` / `registerMany()` throws `KafkaLibError` if an event name is already registered. |
+| **Duplicate event registration** | `register()` throws `KafkaLibError`; `registerMany()` validates all keys atomically before mutating the registry. |
 | **Unregistered event name** | `produce()`, `produceBatch()`, and `consumer.on()` throw `KafkaLibError` immediately. |
 | **Empty batch** | `produceBatch(event, [])` validates the event name and returns `[]` without making a broker call. |
 
 ---
 
-## Architecture (FSD + DDD)
+## 10. Using with Docker & Local Kafka
+
+> **Common Docker Gotcha:** Inside a Docker container, `localhost:9092` refers to **the app container itself**, not the Kafka container. This repo's `docker-compose.yml` exposes `localhost:9092` for your host machine and `kafka:29092` for containers on the same Docker network.
+
+```bash
+# Start Kafka and the Node 26 app container
+docker compose up -d --build
+
+# Run typecheck and build inside the container
+docker compose exec app npm run typecheck
+docker compose exec app npm run build
+```
+
+---
+
+## 11. Complete End-to-End Workflow
+
+```ts
+import {
+  createEventRegistry,
+  createKafka,
+  KafkaLibError,
+  SerializationError,
+} from '@birwal/kafka';
+
+// 1. Registry
+const registry = createEventRegistry().register('order.created', {
+  parse: (raw) => {
+    const data = raw as { orderId?: unknown; amount?: unknown };
+    if (typeof data?.orderId !== 'string' || typeof data?.amount !== 'number') {
+      throw new Error('Invalid order.created payload');
+    }
+    return { orderId: data.orderId, amount: data.amount };
+  },
+});
+
+// 2. Client
+const kafka = createKafka({
+  clientId: 'orders-service',
+  brokers: (process.env.KAFKA_BROKERS ?? 'localhost:9092').split(','),
+  registry,
+});
+
+// 3. Consumer
+const consumer = kafka.createConsumer({
+  groupId: 'billing-worker',
+  fromBeginning: true,
+  onTombstone: (ctx) => {
+    console.warn(`Tombstone on ${ctx.topic} key=${ctx.key}`);
+  },
+  onError: (err, ctx) => {
+    if (err instanceof SerializationError) {
+      console.error(`Invalid payload at ${ctx.topic}:${ctx.offset}`, err);
+      return;
+    }
+    console.error(`Handler failed at ${ctx.topic}:${ctx.offset}`, err);
+  },
+});
+
+consumer.on('order.created', async (payload, ctx) => {
+  console.log(`[order.created] ${payload.orderId} ($${payload.amount})`, ctx.headers);
+  await ctx.heartbeat();
+});
+
+await consumer.start();
+
+// 4. Producer
+try {
+  await kafka.produce('order.created', {
+    key: 'ord-1001',
+    value: { orderId: 'ord-1001', amount: 499 },
+    headers: { 'x-correlation-id': 'req-123' },
+  });
+} catch (err) {
+  if (err instanceof KafkaLibError) {
+    console.error('Kafka wrapper error:', err.message);
+  }
+  throw err;
+}
+
+// 5. Graceful Shutdown
+process.on('SIGTERM', async () => {
+  await kafka.disconnect();
+  process.exit(0);
+});
+```
+
+---
+
+## 12. Architecture (FSD + DDD) & Scripts
 
 Strict top-down dependency flow: **`app` → `features` → `entities` → `shared`**
 
@@ -287,9 +359,9 @@ src/
 └── index.ts                    # Public package entrypoint
 ```
 
-## Scripts
+### Scripts
 
 ```bash
-npm run typecheck   # tsc --noEmit
-npm run build       # tsdown
+npm run typecheck                  # tsc --noEmit
+npm run build                      # tsdown (dist/index.js + dist/index.d.ts)
 ```

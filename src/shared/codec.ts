@@ -1,15 +1,22 @@
 import { SerializationError } from './errors.js';
 
-export const encodePayload = (value: unknown): string | Buffer => {
-  if (Buffer.isBuffer(value) || typeof value === 'string') return value;
+export const serializeJson = (value: unknown): string | Buffer => {
+  if (Buffer.isBuffer(value)) return value;
+  let encoded: string | undefined;
   try {
-    return JSON.stringify(value);
+    encoded = JSON.stringify(value);
   } catch (err) {
     throw new SerializationError('Failed to serialize payload to JSON', err);
   }
+  if (encoded === undefined) {
+    throw new SerializationError(
+      'Failed to serialize payload to JSON: value produced undefined',
+    );
+  }
+  return encoded;
 };
 
-export const decodePayload = <T>(
+export const deserializeJson = <T>(
   raw: Buffer,
   parse?: (input: unknown) => T,
 ): T => {
