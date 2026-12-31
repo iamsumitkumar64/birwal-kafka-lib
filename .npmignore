@@ -1,0 +1,13 @@
+# Source & local reference
+src/
+node_modules/
+
+# Config & CI/Docker files
+tsconfig.json
+tsdown.config.ts
+docker-compose.yml
+.github/
+
+# Logs & OS files
+*.log
+.DS_Store

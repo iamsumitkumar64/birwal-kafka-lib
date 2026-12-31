@@ -1,0 +1,62 @@
+{
+  "name": "@birwal/kafka",
+  "version": "1.0.0",
+  "description": "Simple, lightweight, TypeScript-first Kafka wrapper built on kafkajs",
+  "homepage": "https://github.com/iamsumitkumar64/birwal-kafka-lib#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamsumitkumar64/birwal-kafka-lib.git"
+  },
+  "bugs": {
+    "url": "https://github.com/iamsumitkumar64/birwal-kafka-lib/issues"
+  },
+  "author": {
+    "name": "Sumit Kumar (dot)",
+    "url": "https://github.com/iamsumitkumar64"
+  },
+  "type": "module",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "kafka",
+    "kafkajs",
+    "typescript",
+    "event-registry",
+    "messaging",
+    "microservice",
+    "esm"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "kafkajs": "^2.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "kafkajs": "^2.2.4",
+    "tsdown": "^0.23.13",
+    "typescript": "^7.1.2"
+  }
+}
