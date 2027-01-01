@@ -1,4 +1,4 @@
-import { KafkaLibError } from '../../shared/errors.js';
+import { assertUniqueEventNames } from '../lib/validate-event-names.js';
 import type { EventDefinition, EventMap } from './event.types.js';
 
 /**
@@ -69,11 +69,10 @@ export function createEventRegistry(): EventRegistry {
 
     registerMany(events) {
       const entries = Object.entries(events);
-      for (const [name] of entries) {
-        if (definitions.has(name)) {
-          throw new KafkaLibError(`Event "${name}" is already registered`);
-        }
-      }
+      assertUniqueEventNames(
+        entries.map(([name]) => name),
+        definitions,
+      );
       for (const [name, definition] of entries) {
         definitions.set(name, definition);
       }

@@ -1,4 +1,4 @@
-import type { MessageHeaders } from '../../shared/headers.js';
+import type { MessageHeaders } from '../../../shared/headers/kafka-headers.js';
 
 /**
  * Definition for a single Kafka event/topic registered in an `EventRegistry`.

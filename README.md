@@ -21,6 +21,7 @@ A lightweight, ESM-only, TypeScript-first Kafka wrapper built on [`kafkajs`](htt
 - **JSON Codec & Validation:** Automatic `JSON.stringify` / `JSON.parse` with `SerializationError` wrapping, `Buffer` passthrough for pre-encoded payloads, and rejection of non-serializable values (`undefined`, functions, symbols).
 - **Normalized Headers:** Converts `kafkajs` `string`, `Buffer`, `(string | Buffer)[]`, and `undefined` headers into a clean `Record<string, string>` (`ctx.headers`).
 - **Tombstone & Error Hooks:** Dedicated `onTombstone(ctx)` for `message.value === null` records and `onError(err, ctx)` before rethrowing on handler or serialization failures.
+- **Bounded Retries & Dead-Letter Queue (`retryPolicy`, `dlq`):** Opt-in exponential-backoff retries with automatic heartbeats and DLQ routing (preserving raw bytes and failure headers) before committing `offset + 1`.
 - **Unified Lifecycle (`kafka.disconnect`):** Cleanly disconnects the shared producer and every consumer created by `createKafka`.
 
 ---
@@ -118,8 +119,10 @@ const kafka = createKafka({
 | :--- | :--- | :--- |
 | `groupId` | Consumer group ID | **Required** |
 | `fromBeginning` | Start consuming from the earliest offset when no committed offset exists | `false` |
-| `onError` | `(error, ctx) => Promise<void> \| void` invoked before rethrowing on failure | `undefined` |
+| `onError` | `(error, ctx) => Promise<void> \| void` invoked before rethrowing when not handled by `dlq` | `undefined` |
 | `onTombstone` | `(ctx) => Promise<void> \| void` invoked when `message.value === null` | `undefined` |
+| `retryPolicy` | `{ maxRetries, delayMs?, backoffFactor?, retryOnSerializationError? }` bounded retry policy | `undefined` |
+| `dlq` | `{ topic?, onDeadLetter? }` dead-letter queue configuration for exhausted/poison-pill messages | `undefined` |
 | `...consumerConfig` | Any standard `kafkajs` `ConsumerConfig` fields (`sessionTimeout`, `heartbeatInterval`, etc.) | Passed directly to `kafka.consumer(...)` |
 
 ### `EventContext<K>`
@@ -202,6 +205,28 @@ await consumer.start();
 await consumer.stop();
 ```
 
+### 8.2 Bounded Retries & Dead-Letter Queue (DLQ)
+
+```ts
+const resilientConsumer = kafka.createConsumer({
+  groupId: 'billing-worker',
+  retryPolicy: {
+    maxRetries: 3,
+    delayMs: 250,
+    backoffFactor: 2, // 250ms -> 500ms -> 1000ms (with heartbeat() before each wait)
+  },
+  dlq: {
+    // Defaults to `${originalTopic}.dlq` when omitted
+    topic: (originalTopic) => `${originalTopic}.dlq`,
+    onDeadLetter: (err, ctx, dlqTopic) => {
+      console.error(`Routed ${ctx.topic}:${ctx.offset} to ${dlqTopic}`, err);
+    },
+  },
+});
+```
+
+When `dlq` is enabled, failed messages (including `SerializationError` poison pills, which skip retries by default) are published with their original `key`, raw `value` bytes, and `x-dlq-*` diagnostic headers (`x-dlq-original-topic`, `x-dlq-original-partition`, `x-dlq-original-offset`, `x-dlq-error-name`, `x-dlq-error-message`, `x-dlq-failed-at`), then `offset + 1` is committed so the partition does not stall.
+
 ### 8.2 Modular DDD Bounded Contexts (`registerMany`)
 
 Keep each domain's events in its own module and compose them at startup:
@@ -235,7 +260,7 @@ export const registry = createEventRegistry()
 
 | Edge Case | What Happens in `@birwal/kafka` |
 | :--- | :--- |
-| **Poison Pill (bad JSON or `parse` failure)** | Wraps the error in `SerializationError`, invokes `onError(err, ctx)`, and **does not commit** the offset. |
+| **Poison Pill (bad JSON or `parse` failure)** | Wraps the error in `SerializationError`. Without `dlq`, invokes `onError(err, ctx)` and **does not commit** the offset; with `dlq`, skips retries by default, routes raw bytes + `x-dlq-*` headers to the DLQ topic, and commits `offset + 1`. |
 | **Non-serializable payload (`undefined`, fn, symbol)** | Throws `SerializationError` **before** opening a broker connection. |
 | **Tombstone (`message.value === null`)** | Calls `onTombstone(ctx)` if provided (otherwise skips cleanly) and commits `offset + 1`. |
 | **Handler throws / process crashes** | `autoCommit` is `false`; offset (`BigInt(offset) + 1n`) is only committed after `handler()` resolves. |
@@ -344,19 +369,36 @@ Strict top-down dependency flow: **`app` → `features` → `entities` → `shar
 ```text
 src/
 ├── app/
-│   └── create-kafka.ts         # Composition root (createKafka)
+│   ├── model/kafka-client.types.ts                 # CreateKafkaConfig & KafkaClient contracts
+│   ├── lib/sanitize-consumer-options.ts            # Strips @birwal/kafka options before kafkajs
+│   └── create-kafka.ts                             # Composition root (createKafka)
 ├── features/
-│   ├── publish/publish.ts      # Produce & batch publish use cases
-│   └── consume/consume.ts      # Subscribe & message handling use cases
+│   ├── publish/
+│   │   ├── config/producer.config.ts               # defaultProducerConfig
+│   │   ├── model/publish.types.ts                  # BatchMessage, ProduceOptions & RawMessage
+│   │   ├── model/producer-connection.ts            # Generation-guarded connect()/disconnect()
+│   │   ├── lib/prepare-batch-messages.ts           # Fail-fast JSON encoding & header mapping
+│   │   └── api/publish.ts                          # Produce, batch publish & raw DLQ send
+│   └── consume/
+│       ├── model/consume.types.ts                  # Consumer, RetryPolicy & DlqOptions contracts
+│       ├── model/retry-runner.ts                   # Bounded exponential backoff with heartbeat()
+│       ├── model/subscription-state.ts             # Deduplicated start()/stop() state machine
+│       ├── lib/build-event-context.ts              # KafkaMessage -> EventContext mapper
+│       ├── lib/dlq-headers.ts                      # x-dlq-* diagnostic header builder
+│       ├── api/offset-committer.ts                 # BigInt(offset) + 1n manual commit adapter
+│       ├── api/message-processor.ts                # Tombstone vs handler + schema validation
+│       ├── api/dlq-handler.ts                      # Dead-letter routing & onDeadLetter hook
+│       └── consume.ts                              # Consumer coordinator
 ├── entities/
 │   └── event/
-│       ├── event.types.ts      # EventDefinition, EventMap, EventPayload, EventContext
-│       └── event-registry.ts   # createEventRegistry() service
+│       ├── model/event.types.ts                    # EventDefinition, EventMap, EventPayload, EventContext
+│       ├── model/event-registry.ts                 # createEventRegistry() domain service
+│       └── lib/validate-event-names.ts             # Atomic duplicate event validation
 ├── shared/
-│   ├── codec.ts                # JSON encode / decode + schema validation
-│   ├── errors.ts               # KafkaLibError, SerializationError
-│   └── headers.ts              # Header normalization & conversion
-└── index.ts                    # Public package entrypoint
+│   ├── codec/json-codec.ts                         # JSON encode / decode + schema validation
+│   ├── errors/kafka-errors.ts                      # KafkaLibError & SerializationError
+│   └── headers/kafka-headers.ts                    # Header normalization & conversion
+└── index.ts                                        # Public package entrypoint
 ```
 
 ### Scripts

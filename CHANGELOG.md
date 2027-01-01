@@ -2,6 +2,16 @@
 
 All notable changes to `@birwal/kafka` are documented in this file.
 
+## [1.0.2] - 2027-01-01
+
+### Added
+- **Consumer (`src/features/consume/`):** Added opt-in bounded `retryPolicy` (`RetryPolicy` with `maxRetries`, `delayMs`, `backoffFactor`, `retryOnSerializationError`, and `heartbeat()` during backoff) and dead-letter queue `dlq` (`DlqOptions` with custom/default `${topic}.dlq` routing, `x-dlq-*` diagnostic headers, `onDeadLetter` hook, and post-DLQ `offset + 1` commit).
+- **Publisher (`src/features/publish/api/publish.ts`):** Added internal `sendRaw()` helper used by `createKafka` to forward unparsed DLQ payloads via the shared producer.
+- **Exports (`src/index.ts`):** Exported `RetryPolicy` and `DlqOptions` types.
+
+### Changed
+- **Architecture (`src/`):** Refactored `app/`, `features/publish/`, `features/consume/`, `entities/event/`, and `shared/` into single-responsibility FSD segments (`config/`, `model/`, `lib/`, `api/`) while preserving the public API.
+
 ## [1.0.1] - 2026-12-31
 
 ### Fixed

@@ -1,4 +1,4 @@
-import { SerializationError } from './errors.js';
+import { SerializationError } from '../errors/kafka-errors.js';
 
 export const serializeJson = (value: unknown): string | Buffer => {
   if (Buffer.isBuffer(value)) return value;

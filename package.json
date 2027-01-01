@@ -1,6 +1,6 @@
 {
   "name": "@birwal/kafka",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Simple, lightweight, TypeScript-first Kafka wrapper built on kafkajs",
   "homepage": "https://github.com/iamsumitkumar64/birwal-kafka-lib#readme",
   "repository": {

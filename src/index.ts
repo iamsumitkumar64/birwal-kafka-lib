@@ -1,27 +1,29 @@
-export {
-  createKafka,
-  type CreateKafkaConfig,
-  type KafkaClient,
-} from './app/create-kafka.js';
+export { createKafka } from './app/create-kafka.js';
+export type {
+  CreateKafkaConfig,
+  KafkaClient,
+} from './app/model/kafka-client.types.js';
 export {
   createEventRegistry,
   type EventRegistry,
-} from './entities/event/event-registry.js';
+} from './entities/event/model/event-registry.js';
 export type {
   EventContext,
   EventDefinition,
   EventMap,
   EventPayload,
-} from './entities/event/event.types.js';
-export {
-  defaultProducerConfig,
-  type BatchMessage,
-  type ProduceOptions,
-} from './features/publish/publish.js';
+} from './entities/event/model/event.types.js';
+export { defaultProducerConfig } from './features/publish/config/producer.config.js';
+export type {
+  BatchMessage,
+  ProduceOptions,
+} from './features/publish/model/publish.types.js';
 export type {
   CreateConsumerOptions,
+  DlqOptions,
   MessageHandler,
+  RetryPolicy,
   TypedConsumer,
-} from './features/consume/consume.js';
-export { KafkaLibError, SerializationError } from './shared/errors.js';
-export type { MessageHeaders } from './shared/headers.js';
+} from './features/consume/model/consume.types.js';
+export { KafkaLibError, SerializationError } from './shared/errors/kafka-errors.js';
+export type { MessageHeaders } from './shared/headers/kafka-headers.js';
